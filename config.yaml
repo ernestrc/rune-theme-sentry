@@ -1,4 +1,5 @@
 gui:
+  default_theme: sentry
   themes:
     sentry:
       background: "#211d2b"
