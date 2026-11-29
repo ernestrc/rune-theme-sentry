@@ -1,0 +1,235 @@
+//kage:unit pixels
+
+// Star Drift: a violet nebula band, a fan of wave lines that drifts into
+// it, scattered dust and ten sparkling stars over the window's plum
+// background. The layout follows the window's proportions while every
+// shape is sized from its shorter side, so stars stay round and lines
+// stay thin at any aspect ratio.
+
+package main
+
+var Resolution vec2
+var Background vec4
+
+// Base is the colour behind the art. Unset, it is the theme's background.
+var Base vec4
+
+func hash12(p vec2) float {
+	p3 := fract(vec3(p.x, p.y, p.x) * 0.1031)
+	p3 += dot(p3, p3.yzx+33.33)
+	return fract((p3.x + p3.y) * p3.z)
+}
+
+func hash22(p vec2) vec2 {
+	p3 := fract(vec3(p.x, p.y, p.x) * vec3(0.1031, 0.1030, 0.0973))
+	p3 += dot(p3, p3.yzx+33.33)
+	return fract((p3.xx + p3.yz) * p3.zy)
+}
+
+func vnoise(p vec2) float {
+	i := floor(p)
+	f := fract(p)
+	u := f * f * (3 - 2*f)
+	a := hash12(i)
+	b := hash12(i + vec2(1, 0))
+	c := hash12(i + vec2(0, 1))
+	d := hash12(i + vec2(1, 1))
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y)
+}
+
+// Rotate between octaves so small eddies don't follow the base noise grid.
+func fbm(p vec2) float {
+	v := 0.0
+	a := 0.5
+	for i := 0; i < 6; i++ {
+		v += a * vnoise(p)
+		p = vec2(1.67*p.x-1.26*p.y, 1.26*p.x+1.67*p.y) + 13.71
+		a *= 0.5
+	}
+	return v / 0.984375
+}
+
+// art maps a point of the artwork, from 0 to 1 on both axes, to the
+// window's pixels. The artwork's own margins fall just outside the window.
+func art(a vec2) vec2 {
+	return (a - 0.04) / 0.92 * Resolution
+}
+
+// bandY is the height of the nebula's centre line at x, in artwork units.
+func bandY(x float) float {
+	return 0.665 - 0.43*pow(max(1-x, 0), 1.6) + 0.012*sin(x*11+0.5)
+}
+
+// waveY is the height of wave line i at x, in artwork units.
+func waveY(i float, x float) float {
+	t := i / 6
+	left := mix(0.44, 0.86, t)
+	right := 0.648 + 0.045*t
+	s := smoothstep(-0.1, 0.85, x)
+	wave := 0.024 * sin(6.2831853*(x*1.6+t*0.37+0.1)) * (1 - s) + 0.011*sin(22*x + 2*t)
+	return mix(left, right, s) + wave
+}
+
+// spike is a ray of light along an axis: bright and wide at the centre,
+// thinning to nothing at length.
+func spike(along float, across float, length float, width float) float {
+	t := along / length
+	if t >= 1 {
+		return 0
+	}
+	w := width * (1 - 0.7*t)
+	return exp(-across*across/(w*w)) * pow(1-t, 0.9) * (0.6 + 0.6*exp(-t*7))
+}
+
+// star draws a sparkle at c whose cross reaches size pixels, with rays
+// set by seed.
+func star(p vec2, c vec2, size float, seed float) vec3 {
+	d := p - c
+	r := length(d)
+	if r > size*1.2 {
+		return vec3(0)
+	}
+	width := max(0.9, size*0.013)
+	core := exp(-r * r / (size * size * 0.0016))
+	glow := exp(-r/(size*0.06))*0.85 + exp(-r/(size*0.2))*0.22
+	cross := spike(abs(d.x), abs(d.y), size, width) + spike(abs(d.y), abs(d.x), size, width)
+	dd := vec2(d.x+d.y, d.y-d.x) * 0.70710678
+	diag := spike(abs(dd.x), abs(dd.y), size*0.42, width*0.8) + spike(abs(dd.y), abs(dd.x), size*0.42, width*0.8)
+
+	const n = 26.0
+	a := atan2(d.y, d.x)
+	k := floor(a/6.2831853*n + 0.5)
+	perp := r * abs(sin(a-k*6.2831853/n))
+	h := hash12(vec2(mod(k, n), seed))
+	reach := size * (0.18 + 0.4*h)
+	rays := 0.0
+	if r < reach {
+		rw := 0.5 + r*0.004
+		rays = exp(-perp*perp/(rw*rw)) * (1 - r/reach) * (0.3 + 0.7*fract(h*7.31))
+	}
+	// Small stars keep a clean cross.
+	rays *= smoothstep(12, 60, size)
+
+	white := vec3(1, 0.97, 1)
+	lilac := vec3(0.88, 0.80, 1)
+	violet := vec3(0.66, 0.54, 1)
+	return white*core + violet*glow*0.8 + lilac*(cross*0.92+diag*0.4+rays*0.38)
+}
+
+// dust draws the scattered points of a grid of cell pixels, of which
+// chance carry one, as large as radius at most.
+func dust(p vec2, cell float, chance float, radius float, seed float) float {
+	id := floor(p / cell)
+	h := hash22(id + seed)
+	if h.x > chance {
+		return 0
+	}
+	at := (id + 0.2 + 0.6*hash22(id+seed+41.7)) * cell
+	rad := radius * (0.35 + 0.65*h.y*h.y)
+	d := length(p - at)
+	return exp(-d*d/(rad*rad)) * (0.35 + 0.65*fract(h.y*13.7))
+}
+
+// Approximate the view through the nebula back to front: reflection haze,
+// a folded sheet of luminous gas, then cold dust silhouetted against it.
+// q is in short-side units along/across the drift, not stretched screen UVs.
+func nebula(sky vec3, base vec3, q vec2, x float, px vec2, unit float) vec3 {
+	if abs(q.y) >= 0.48 {
+		return sky
+	}
+	falloff := (1 - smoothstep(0.32, 0.48, abs(q.y))) * (0.30+0.70*smoothstep(0.025, 0.17, x))
+	wind := vec2(fbm(q*3.6+vec2(6.8, 4.2)), fbm(q*4.3+vec2(38, 9))) - 0.5
+	flow := q + wind*0.15
+	eddy := fbm(flow*10.5+5.7) - 0.5
+	fold := flow + vec2(0.045, 0.083)*eddy
+	cloud := fbm(fold*vec2(10, 18)+vec2(2.8, 7.3))
+	fibres := fbm(fold*vec2(26, 72)+vec2(4.1, 15.3))
+	// Bulges, holes and two braiding fronts, not a uniformly wide stripe.
+	width := 0.081 + 0.043*sin(10*x+0.8) + 0.035*cloud
+	h := (fold.y+0.024*sin(11*x)) / width
+	haze := exp(-0.53*h*h) * falloff
+	crest := h + 1.95*(cloud-0.50) + 0.42*sin(15*x)
+	back := haze*(0.14+1.1*cloud*cloud)
+	hot := exp(-1.9*crest*crest) * smoothstep(0.25, 0.78, cloud+0.35*(fibres-0.5))
+	seam := crest - 0.62*sin(12*x+1.1) + 2.35*(fibres-0.5)
+	shell := exp(-2.8*abs(seam)) * (0.25+cloud) * falloff
+	// Blue reflection around the brightest star is a different gas layer:
+	// it shines through the gaps rather than tinting all the foreground dust.
+	toStar := (px-art(vec2(0.661, 0.395)))/min(Resolution.x, Resolution.y)
+	lightDist := dot(toStar, toStar)
+	blueness := 1 / (1 + 43*lightDist)
+	mist := fbm(flow*vec2(13, 9) + 1.7*wind + vec2(8.1, 29.4))
+	veil := max(0, 1.6*mist+0.55*cloud-0.76)
+	reflection := veil*veil*exp(-14*lightDist)*blueness
+
+	// Warmer embedded knots illuminate the folded wall from behind.
+	lamp := exp(-46*(x-0.63)*(x-0.63))
+	light := mix(vec3(0.38, 0.29, 0.64), vec3(0.90, 0.48, 0.54), lamp)
+	col := sky + reflection*vec3(0.26, 0.37, 0.66) + back*vec3(0.13, 0.10, 0.22)
+	col += light*(0.46*hot + shell*(0.18+0.54*hot))
+	col += vec3(0.49, 0.45, 0.40)*hot*shell*lamp
+	col += dust(px, max(2.0, 4.8*unit), 0.42, max(0.65, 0.80*unit), 23)*haze*vec3(0.34, 0.29, 0.40)
+
+	// A nearer, turbulent dust lane absorbs the light behind it. The offset
+	// from the emitting wall lets a sliver of light escape along its edge.
+	foreground := fbm(flow*vec2(8, 17)+vec2(33.3, 4.7))
+	lane := h - 0.38 + 2.1*(foreground-0.50) + 0.55*(fibres-0.5)
+	tau := exp(-2.6*lane*lane) * smoothstep(0.28, 0.68, foreground) * 2.7
+	// Only the star-facing lip of the dark cloud catches light. Break the
+	// lip up at a finer scale so it doesn't read as another contour line.
+	rim := max(0, -lane)*exp(-4.8*lane*lane)*tau*blueness
+	col = mix(base*vec3(0.71, 0.66, 0.8), col, exp(-tau*haze))
+	col += vec3(0.42, 0.37, 0.53)*rim*smoothstep(0.3, 0.73, fibres)
+	return mix(sky, col, falloff)
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	p := dstPos.xy - imageDstOrigin()
+	scale := min(Resolution.x, Resolution.y)
+	unit := scale / 1000
+	a := 0.04 + p/Resolution*0.92
+
+	base := Base.rgb
+	if Base.a == 0 {
+		base = Background.rgb
+	}
+	col := base
+
+	// The wave lines, fanning in from the left and drifting into the band.
+	pxPerArt := Resolution / 0.92
+	lineWidth := max(0.58, 0.64*unit)
+	lines := 0.0
+	for i := 0; i < 7; i++ {
+		fi := float(i)
+		ls := (waveY(fi, a.x+0.01) - waveY(fi, a.x-0.01)) / 0.02 * pxPerArt.y / pxPerArt.x
+		ld := (a.y - waveY(fi, a.x)) * pxPerArt.y / sqrt(1+ls*ls)
+		start := 0.02 + 0.12*max(fi/6-0.6, 0)/0.4
+		along := smoothstep(start, start+0.22, a.x) * (1 - smoothstep(0.78, 0.95, a.x))
+		glint := 0.35 + 0.65*vnoise(vec2(a.x*7+fi*3.1, fi))
+		lines += exp(-ld*ld/(lineWidth*lineWidth)) * along * glint * (0.7 + 0.3*hash12(floor(p/(3*unit))+fi))
+	}
+	col += vec3(0.35, 0.31, 0.48) * min(lines, 1.2) * 0.44
+
+	// The fine, deep field is partially occulted by the cloud.
+	specks := dust(p, max(3.0, 22*unit), 0.12, 1.3*unit+0.3, 0)
+	specks += 0.48*dust(p, max(2.0, 9*unit), 0.18, 0.55*unit+0.45, 7)
+	col += vec3(0.88, 0.84, 1) * specks * 0.85
+	q := vec2(a.x-0.57, a.y-bandY(a.x)) * pxPerArt / scale
+	col = nebula(col, base, q, a.x, p, unit)
+
+	// The stars, sized from the shorter side of the window as the
+	// artwork is.
+	scale /= 0.92
+	col += star(p, art(vec2(0.209, 0.167)), 0.067*scale, 1)
+	col += star(p, art(vec2(0.801, 0.180)), 0.039*scale, 2)
+	col += star(p, art(vec2(0.517, 0.267)), 0.021*scale, 3)
+	col += star(p, art(vec2(0.376, 0.322)), 0.026*scale, 4)
+	col += star(p, art(vec2(0.661, 0.395)), 0.124*scale, 5)
+	col += star(p, art(vec2(0.138, 0.508)), 0.039*scale, 6)
+	col += star(p, art(vec2(0.861, 0.556)), 0.021*scale, 7)
+	col += star(p, art(vec2(0.777, 0.753)), 0.052*scale, 8)
+	col += star(p, art(vec2(0.250, 0.790)), 0.034*scale, 9)
+	col += star(p, art(vec2(0.637, 0.831)), 0.021*scale, 10)
+
+	return vec4(clamp(col, 0, 1), 1)
+}

@@ -313,7 +313,7 @@ browser:
       verticalleft: file://$RUNE_DATADIR/lib/$RUNE_PKG_ID/assets/v37/focus-background/verticalleft.png
       verticalright: file://$RUNE_DATADIR/lib/$RUNE_PKG_ID/assets/v37/focus-background/verticalright.png
 
-# Workspace tabs and focus-matched Star Drift wallpapers
+# Workspace tabs and the Star Drift wallpaper shader, lighter on focus
 workspace:
   tab_images:
     outset:
@@ -335,16 +335,12 @@ workspace:
       middle: file://$RUNE_DATADIR/lib/$RUNE_PKG_ID/assets/v19/tab/pressed/middle.png
       right: file://$RUNE_DATADIR/lib/$RUNE_PKG_ID/assets/v19/tab/pressed/right.png
   focus_tab_highlight_char: ''
-  wallpaper_image:
-    path: "$RUNE_DATADIR/lib/$RUNE_PKG_ID/assets/v36/star-drift.png"
-    width: 100%
-    height: 100%
-    fit: contain
-  focus_wallpaper_image:
-    path: "$RUNE_DATADIR/lib/$RUNE_PKG_ID/assets/v37/star-drift-focus.png"
-    width: 100%
-    height: 100%
-    fit: contain
+  wallpaper_shader:
+    shader: "$RUNE_DATADIR/lib/$RUNE_PKG_ID/shaders/star-drift.kage"
+  focus_wallpaper_shader:
+    shader: "$RUNE_DATADIR/lib/$RUNE_PKG_ID/shaders/star-drift.kage"
+    uniforms:
+      Base: "#262230"
 
 # Command frame and single-cell manual separator
 command:
