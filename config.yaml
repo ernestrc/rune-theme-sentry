@@ -342,6 +342,30 @@ workspace:
     uniforms:
       Base: "#262230"
 
+# Working tabs: the face of the tab of a program at work pulses to yellow.
+# In a terminal, the label pulses yellow. Rune's defaults redraw working tabs
+# 10 times a second, which suits a terminal's label but steps a face that
+# changes color as a whole, so the pulse runs at 30.
+animations:
+  active_content_tab:
+    shader: "$RUNE_DATADIR/lib/$RUNE_PKG_ID/shaders/working-tab.kage"
+    fps: 30
+    loop: 1600ms
+    outset: 0
+    uniforms:
+      Color: yellow
+    pulse:
+      color: yellow
+  active_workspace_tab:
+    shader: "$RUNE_DATADIR/lib/$RUNE_PKG_ID/shaders/working-tab.kage"
+    fps: 30
+    loop: 1600ms
+    outset: 0
+    uniforms:
+      Color: yellow
+    pulse:
+      color: yellow
+
 # Command frame and single-cell manual separator
 command:
   frame_charset:

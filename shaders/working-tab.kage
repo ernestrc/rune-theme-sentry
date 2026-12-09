@@ -1,0 +1,145 @@
+//kage:unit pixels
+
+// Working Tab: the face of a tab whose program is at work pulses from its
+// own color to Color and back once a loop. The outline round it, its label
+// and the bar round it stay as they are.
+//
+// The shader finds the face inside the tab's outline, so it needs no
+// outset: set it to 0.
+
+package main
+
+var Progress float
+var Tab vec4
+
+// Color is what the face pulses to. Unset, a warm yellow.
+var Color vec4
+
+// Low is how much of Color the face keeps at the start of each pulse, up
+// to 1, which holds it steady. Unset, 0: back to the face's own color.
+var Low float
+
+const pi = 3.14159265
+
+// straight returns c, a premultiplied color, with its alpha divided out,
+// so that a translucent window compares as an opaque one does.
+func straight(c vec4) vec3 {
+	if c.a <= 0 {
+		return vec3(0)
+	}
+	return c.rgb / c.a
+}
+
+func luma(c vec3) float {
+	return dot(c, vec3(0.299, 0.587, 0.114))
+}
+
+// at returns the bar as drawn at p, in the coordinates of Tab.
+func at(p vec2) vec3 {
+	return straight(imageSrc0At(imageSrc0Origin() + p))
+}
+
+// edge returns the first pixel from start, stepping by step, darker than
+// thr.
+func edge(start vec2, step vec2, thr float) vec2 {
+	p := start
+	for i := 0; i < 128; i++ {
+		if luma(at(p)) < thr {
+			break
+		}
+		p += step
+	}
+	return p
+}
+
+// inRounded reports whether p is in box with its corners rounded to
+// superellipses of radius r and exponent n.
+func inRounded(p vec2, box vec4, r float, n float) bool {
+	if p.x < box.x || p.y < box.y || p.x >= box.z || p.y >= box.w {
+		return false
+	}
+	d := abs(p-clamp(p, box.xy+r, box.zw-r)) / r
+	return pow(d.x, n)+pow(d.y, n) <= 1
+}
+
+// median returns whichever of a, b and c has the middle brightness.
+func median(a, b, c vec3) vec3 {
+	la, lb, lc := luma(a), luma(b), luma(c)
+	if (la-lb)*(lc-la) >= 0 {
+		return a
+	}
+	if (lb-la)*(lc-lb) >= 0 {
+		return b
+	}
+	return c
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	p := dstPos.xy - imageDstOrigin()
+	base := imageSrc0At(srcPos)
+	if p.x < Tab.x || p.y < Tab.y || p.x >= Tab.z || p.y >= Tab.w {
+		return base
+	}
+
+	// The outline's outer edges, found as Working Tab Outline finds them,
+	// give the face inside them: the theme's tab images draw the outline
+	// 155 pixels high, 7 wide round a face with corners of radius 28.5,
+	// on a base 27 high.
+	bar := at(vec2(Tab.x+0.5, Tab.y+0.5))
+	barR := at(vec2(Tab.z-0.5, Tab.y+0.5))
+	if luma(barR) < luma(bar) {
+		bar = barR
+	}
+	thr := luma(bar) * 0.86
+	mid := floor((Tab.xy+Tab.zw)/2) + 0.5
+	l := edge(vec2(Tab.x+0.5, mid.y), vec2(1, 0), thr).x - 0.5
+	r := edge(vec2(Tab.z-0.5, mid.y), vec2(-1, 0), thr).x + 0.5
+	t := edge(vec2(mid.x, Tab.y+0.5), vec2(0, 1), thr).y - 0.5
+	b := edge(vec2(mid.x, Tab.w-0.5), vec2(0, -1), thr).y + 0.5
+	h := b - t
+	if h <= 0 || r <= l {
+		return base
+	}
+	side := floor(h*7/155 + 0.5)
+	face := vec4(l+side, t+side, r-side, b-floor(h*27/155+0.5))
+	// The face's antialiased edge reaches a pixel past its shape.
+	if !inRounded(p, face+vec4(-1, -1, 1, 1), h*28.5/155+1, 2.5) {
+		return base
+	}
+
+	// The face's own color, from three of its pixels clear of the label,
+	// the middle one in case another catches an icon.
+	fc := median(at(vec2(face.x+1.5, mid.y)), at(vec2(face.z-1.5, mid.y)),
+		at(vec2(mid.x, face.w-3.5)))
+
+	c := Color
+	if c.a > 0 {
+		c.rgb /= c.a
+	} else {
+		c = vec4(0.96, 0.77, 0.26, 1)
+	}
+	level := mix(Low, 1, 0.5-0.5*cos(2*pi*Progress))
+	shift := (c.rgb - fc) * level
+
+	// A pixel on the edge of the label or of the outline blends the face
+	// with what the pixel round it farthest from the face shows whole, and
+	// only the face's share of it changes. A pixel near the face, such as
+	// its highlight, moves with it.
+	rgb := straight(base)
+	far, farD := rgb, distance(rgb, fc)
+	for i := 0; i < 5; i++ {
+		for j := 0; j < 5; j++ {
+			n := straight(imageSrc0At(srcPos + vec2(float(i-2), float(j-2))))
+			d := distance(n, fc)
+			if d > farD {
+				far, farD = n, d
+			}
+		}
+	}
+	share := 1.0
+	if farD > 0.08 {
+		v := far - fc
+		share = 1 - clamp(dot(rgb-fc, v)/dot(v, v), 0, 1)
+	}
+	return vec4(clamp(rgb+shift*share, vec3(0), vec3(1))*base.a, base.a)
+}

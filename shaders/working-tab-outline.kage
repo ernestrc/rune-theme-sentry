@@ -1,0 +1,161 @@
+//kage:unit pixels
+
+// Working Tab Outline: the black outline round a tab whose program is at
+// work, and the thicker base under it, pulse from black to Color and back
+// once a loop. The tab's face, its label and the bar round it stay as they
+// are.
+//
+// The outline is redrawn rather than tinted: the tab's images are scaled to
+// the tab, which leaves their edges half across a pixel, blurred and uneven
+// in a bright color. The shader finds the outline's outer edges and draws
+// the theme's shape inside them, whole pixels only. It needs no outset: set
+// it to 0.
+
+package main
+
+var Progress float
+var Tab vec4
+
+// Color is what the outline pulses to. Unset, a warm yellow.
+var Color vec4
+
+// Low is how much of Color the outline keeps at the darkest point of each
+// pulse, up to 1, which holds it steady. Unset, 0: back to the outline's own
+// black.
+var Low float
+
+const pi = 3.14159265
+
+// straight returns c, a premultiplied color, with its alpha divided out,
+// so that a translucent window compares as an opaque one does.
+func straight(c vec4) vec3 {
+	if c.a <= 0 {
+		return vec3(0)
+	}
+	return c.rgb / c.a
+}
+
+func luma(c vec3) float {
+	return dot(c, vec3(0.299, 0.587, 0.114))
+}
+
+// at returns the bar as drawn at p, in the coordinates of Tab.
+func at(p vec2) vec3 {
+	return straight(imageSrc0At(imageSrc0Origin() + p))
+}
+
+// edge returns the first pixel from start, stepping by step, darker than
+// thr.
+func edge(start vec2, step vec2, thr float) vec2 {
+	p := start
+	for i := 0; i < 128; i++ {
+		if luma(at(p)) < thr {
+			break
+		}
+		p += step
+	}
+	return p
+}
+
+// inRounded reports whether p is in box with its corners rounded to
+// superellipses of radius r and exponent n.
+func inRounded(p vec2, box vec4, r float, n float) bool {
+	if p.x < box.x || p.y < box.y || p.x >= box.z || p.y >= box.w {
+		return false
+	}
+	d := abs(p-clamp(p, box.xy+r, box.zw-r)) / r
+	return pow(d.x, n)+pow(d.y, n) <= 1
+}
+
+// inSlab reports whether p is in box with its bottom corners rounded to
+// ellipses of radii rad.
+func inSlab(p vec2, box vec4, rad vec2) bool {
+	if p.x < box.x || p.y < box.y || p.x >= box.z || p.y >= box.w {
+		return false
+	}
+	c := vec2(clamp(p.x, box.x+rad.x, box.z-rad.x), min(p.y, box.w-rad.y))
+	d := (p - c) / rad
+	return dot(d, d) <= 1
+}
+
+func Fragment(dstPos vec4, srcPos vec2, color vec4) vec4 {
+	p := dstPos.xy - imageDstOrigin()
+	base := imageSrc0At(srcPos)
+	if p.x < Tab.x || p.y < Tab.y || p.x >= Tab.z || p.y >= Tab.w {
+		return base
+	}
+
+	// The tab's images leave the top corners of its box to the bar. The
+	// darker of the two is taken, in case the other catches a label.
+	bar := at(vec2(Tab.x+0.5, Tab.y+0.5))
+	barR := at(vec2(Tab.z-0.5, Tab.y+0.5))
+	if luma(barR) < luma(bar) {
+		bar = barR
+	}
+	barL := luma(bar)
+	// The outline is 0.6 of the bar's brightness. A pixel past 0.86 of it
+	// is a third or more outline, which takes in the half covered pixels
+	// along its outer edges.
+	thr := barL * 0.86
+
+	// The outline's outer edges, found across the middle of the tab, where
+	// they run straight, and down its middle, above and below the label.
+	mid := floor((Tab.xy+Tab.zw)/2) + 0.5
+	l := edge(vec2(Tab.x+0.5, mid.y), vec2(1, 0), thr).x - 0.5
+	r := edge(vec2(Tab.z-0.5, mid.y), vec2(-1, 0), thr).x + 0.5
+	t := edge(vec2(mid.x, Tab.y+0.5), vec2(0, 1), thr).y - 0.5
+	b := edge(vec2(mid.x, Tab.w-0.5), vec2(0, -1), thr).y + 0.5
+	h := b - t
+	if h <= 0 || r <= l {
+		return base
+	}
+
+	// The theme's tab, scaled from its images, which draw the outline 155
+	// pixels high: a face with an outline 7 wide round it, on a base 27
+	// high that is 3.5 narrower on each side and rounder below.
+	side := floor(h*7/155 + 0.5)
+	baseH := floor(h*27/155 + 0.5)
+	face := vec4(l+side, t+side, r-side, b-baseH)
+	button := vec4(l, t, r, face.w+side)
+	inset := h * 3.5 / 155
+	slab := vec4(l+inset, (t+b)/2, r-inset, b)
+	border := (inRounded(p, button, h*36.5/155, 2.5) || inSlab(p, slab, vec2(h*32/155, h*27/155))) &&
+		!inRounded(p, face, h*28.5/155, 2.5)
+
+	if border {
+		black := at(vec2(mid.x, floor(b-baseH/2)+0.5))
+		c := Color
+		if c.a > 0 {
+			c.rgb /= c.a
+		} else {
+			c = vec4(0.96, 0.77, 0.26, 1)
+		}
+		level := mix(Low, 1, 0.5-0.5*cos(2*pi*Progress))
+		return vec4(mix(black, c.rgb, level)*base.a, base.a)
+	}
+
+	// Past the outline, any pixel the images blended with it takes the
+	// face or bar beside it, the lightest color round it, so that no
+	// black shows along the colored edge. Only pixels next to the outline
+	// count, so the antialiased edges of the label stay as they are.
+	rgb := straight(base)
+	lum := luma(rgb)
+	dark := lum
+	light, lightRGB := barL, bar
+	if lum > light {
+		light, lightRGB = lum, rgb
+	}
+	for i := 0; i < 8; i++ {
+		a := float(i) * pi / 4
+		n := straight(imageSrc0At(srcPos + vec2(cos(a), sin(a))*2))
+		nl := luma(n)
+		dark = min(dark, nl)
+		if nl > light {
+			light, lightRGB = nl, n
+		}
+	}
+	if dark >= thr || light-dark < 0.01 || (light-lum)/(light-dark) <= 0.02 {
+		return base
+	}
+	return vec4(lightRGB*base.a, base.a)
+}
