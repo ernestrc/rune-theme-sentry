@@ -1,35 +1,14 @@
 # Sentry-inspired theme for Rune
 
-Dark plum panes with black outlines, a subtle change in brightness on focus,
-and the Star Drift wallpaper, a shader that redraws its nebula, wave lines and
-stars to fit any window. The focused chat input and selected inbox
-card share the same `#322e3e` fill. The package name is `rune-theme-sentry`;
-the palette name inside Rune is `sentry`.
-
-![Star Drift rendered at 1600×900: a dark dust lane cuts through a violet nebula beneath a bright blue-white star](docs/star-drift-preview.jpg)
-
-The preview is an offscreen render of the shader, not an input texture. Visual
-references: the starlight in [Kali’s *Star Nest*](https://www.shadertoy.com/view/XlfGRj)
-and the layers of light and shadow in [iq’s *Clouds*](https://www.shadertoy.com/view/XslGRr).
-For the surrounding Rune UI, see the [earlier theme screenshot](docs/violet-ledger.png).
+![Rune with the Sentry theme: a Go file in the editor beside a terminal, in dark plum panes with the quick menu along the right edge](docs/violet-ledger.png)
 
 ## Install and select
 
-Once this repository is published, run in the Rune console:
+Run in the Rune console:
 
 ```
 pkg install github.com/ernestrc/rune-theme-sentry
 ```
-
-Rune then asks whether to use the `sentry` color theme, showing it as soon as
-you move to its button. Picking it sets `gui.default_theme: sentry` in your
-config; removing the package puts your previous color theme back. You can
-also switch to it at any time with `guithemecolors sentry`.
-
-Rune merges the package config without replacing existing user values. If a
-surface retains its old style, check for a local override. In particular, the
-quick menu is one ordered list: a custom `gui.quick_menu` takes precedence
-over this package's standard 17-button menu.
 
 ## Package contents
 
