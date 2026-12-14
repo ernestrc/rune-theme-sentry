@@ -21,13 +21,10 @@ Once this repository is published, run in the Rune console:
 pkg install github.com/ernestrc/rune-theme-sentry
 ```
 
-Reload Rune, then use `guitheme sentry`. For startup, set this in your
-own config (the package does not change your default palette):
-
-```yaml
-gui:
-  default_theme: sentry
-```
+Rune then asks whether to use the `sentry` color theme, showing it as soon as
+you move to its button. Picking it sets `gui.default_theme: sentry` in your
+config; removing the package puts your previous color theme back. You can
+also switch to it at any time with `guithemecolors sentry`.
 
 Rune merges the package config without replacing existing user values. If a
 surface retains its old style, check for a local override. In particular, the
